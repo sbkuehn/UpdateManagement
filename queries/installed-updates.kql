@@ -1,0 +1,21 @@
+// Every update installed or failed in the last 30 days, one row per machine per update.
+// This is the evidence an auditor asks for. Resource Graph drops the rows after 30 days.
+patchinstallationresources
+| where type has 'softwarepatches'
+| extend installationState = tostring(properties.installationState)
+| where installationState in~ ('Installed', 'Failed')
+| extend recordedAt = todatetime(properties.lastModifiedDateTime)
+| where recordedAt > ago(30d)
+| extend idParts = split(tolower(id), '/')
+| project id,
+    machineName = tostring(idParts[8]),
+    resourceGroup = tostring(idParts[4]),
+    subscriptionId,
+    runId = tostring(idParts[10]),
+    patchName = tostring(properties.patchName),
+    kbId = tostring(properties.kbId),
+    version = tostring(properties.version),
+    classifications = tostring(properties.classifications),
+    installationState,
+    recordedAt
+| order by id asc

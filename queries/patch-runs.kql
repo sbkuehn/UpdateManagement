@@ -1,0 +1,22 @@
+// One row per patch run per machine for the last 30 days, with counts plus errors.
+// To see only the trouble, add: | where status !~ 'Succeeded' or rebootStatus in~ ('Required', 'Failed')
+patchinstallationresources
+| where type !has 'softwarepatches'
+| extend startedAt = todatetime(properties.startDateTime)
+| where startedAt > ago(30d)
+| extend idParts = split(tolower(id), '/')
+| project id,
+    machineName = tostring(idParts[8]),
+    resourceGroup = tostring(idParts[4]),
+    subscriptionId,
+    osType = tostring(properties.osType),
+    status = tostring(properties.status),
+    startedAt,
+    installedCount = toint(properties.installedPatchCount),
+    failedCount = toint(properties.failedPatchCount),
+    pendingCount = toint(properties.pendingPatchCount),
+    rebootStatus = tostring(properties.rebootStatus),
+    maintenanceWindowExceeded = tostring(properties.maintenanceWindowExceeded),
+    maintenanceRunId = tostring(properties.maintenanceRunId),
+    errorDetails = tostring(properties.errorDetails)
+| order by id asc

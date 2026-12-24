@@ -1,20 +1,88 @@
 # Update Management
 
-<i>Sample Code and Documentation to Assist Deployment and Management of On-Premises and AWS Servers</i>
+Shannon Eldridge-Kuehn
+<br>December 2026
 
-<b><u>Microsoft Documentation</u>:</b>
-<br><a href="https://docs.microsoft.com/powershell/module/az.automation/new-azautomationschedule?view=azps-2.4.0&WT.mc_id=ept-0000-shkuehn">Az Automation Schedule</a>
-<br><a href="https://docs.microsoft.com/powershell/module/az.automation/new-azautomationsoftwareupdateconfiguration?view=azps-2.4.0&WT.mc_id=ept-0000-shkuehn">Az Automation Software Update Configuration</a>
-<br><br><b><u>General Troubleshooting</u>:</b><br>1) Ensure Azure Az PowerShell module is completely up to date.<br>2) <a href="https://www.youtube.com/watch?v=6fhvYSgQRwg">Troubleshoot Update Agent Readiness: Not Configured</a>
-<br><br><b><u>Troubleshooting MMA Agent</u>:</b>
-<br><a href="https://docs.microsoft.com/azure/automation/troubleshoot/update-agent-issues?WT.mc_id=ept-0000-shkuehn">Windows Troubleshooting</a> 
-<br><a href="https://docs.microsoft.com/azure/automation/troubleshoot/update-agent-issues-linux?WT.mc_id=ept-0000-shkuehn">Linux Troubleshooting</a> 
-<br><a href="https://docs.microsoft.com/azure/automation/troubleshoot/hybrid-runbook-worker?WT.mc_id=ept-0000-shkuehn">Troubleshoot Hybrid Runbook Worker</a>
-<br><a href="https://www.powershellgallery.com/packages/Troubleshoot-WindowsUpdateAgentRegistration/1.0">Windows Troubleshooter Tool</a>
-<br><a href="https://gallery.technet.microsoft.com/scriptcenter/Troubleshooting-utility-3bcbefe6?WT.mc_id=ept-0000-shkuehn">Linux Troubleshooter Tool</a>
-<br><br><u><b>General Information</u>:</b>
-<br>1) As of January 2019, patch groups are limited to 500 servers. If there are more than 500 servers, customers will need to divide into multiple groups.
-<br>2) If WSUS is involved with the deployment, Windows looks to WSUS as the control plane with excluded and included patches.
-<br>3) Standalone WSUS works well, even if there is a substantial amount of Windows machines.
-<br>4) Pay attention to the total number of nodes if using an OMS Gateway. If servers cannot be assessed in the portal underneath Update Management and telneting to the machines over appropriate ports (default is 8081) does not work, plan to build out another OMS Gateway and use a load balancer. The easiest way to course correct is to assign a new static IP address to the first OMS Gateway, assign a new static IP address to the second OMS Gateway, and use the static IP of the first OMS Gateway as your VIP on the load balancer. You will not need to adjust the deployment on all servers' MMA configurations this way.
+Patching servers is one job. Proving you patched them is another. This kit handles the second one for Azure Update Manager: who's missing updates, which machines can't be reached, what got installed, plus a CSV trail for the auditors.
 
+This repo began as a set of scripts I wrote between 2018 and 2020 while working at Microsoft. Those scripts targeted Azure Automation Update Management, which [retired on August 31, 2024](https://learn.microsoft.com/azure/update-manager/migration-overview). The code here now is new, written for the service that replaced the old one. The [original scripts](https://github.com/sbkuehn/UpdateManagement/tree/f5740dc41938310a84728042c24a492a38ad29e4) are still in the history if you want to see how we did patching back then.
+
+## What's in the box
+
+| File | What you get |
+|---|---|
+| `queries/missing-updates.kql` | Critical or security updates waiting on each machine |
+| `queries/noncompliant-machines.kql` | Machines behind on patches, worst first |
+| `queries/machine-readiness.kql` | Ready, not running, disconnected, or never assessed |
+| `queries/installed-updates.kql` | Every update installed or failed in the last 30 days |
+| `queries/patch-runs.kql` | Each patch run with counts, reboot status, errors |
+| `scripts/Export-PatchCompliance.ps1` | Runs the queries, then saves dated CSVs |
+| `scripts/Set-PatchGroupTag.ps1` | Tags machines with a patch group from a CSV |
+| `scripts/Invoke-MaintenanceEvent.ps1` | Starts stopped VMs before a window, stops the same ones after |
+| `scripts/Undo-Patch.ps1` | Rolls back one KB or one Linux package |
+
+`remove-kb.ps1` and `downgrade-package.sh` are the pieces `Undo-Patch.ps1` sends to each machine. You won't run either one directly.
+
+Need the maintenance schedules themselves? Those live in [azure-update-manager-config](https://github.com/sbkuehn/azure-update-manager-config).
+
+## Before you start
+
+- PowerShell 7.2 or later
+- `Install-Module Az.Accounts, Az.ResourceGraph, Az.Resources, Az.Compute, Az.ConnectedMachine`
+- `Connect-AzAccount`
+- Reader on the subscriptions you want to report on
+
+Servers in AWS, Google Cloud, or your own datacenter show up in the same reports once they're [connected through Azure Arc](https://learn.microsoft.com/azure/azure-arc/servers/overview).
+
+## Run a report
+
+```powershell
+./scripts/Export-PatchCompliance.ps1 -OutputFolder ./reports
+```
+
+You can also paste any `.kql` file straight into Azure Resource Graph Explorer in the portal.
+
+**Put the export on a schedule.** Azure Resource Graph keeps [assessments for 7 days, installs for 30](https://learn.microsoft.com/azure/update-manager/query-logs). If your auditors ask about last quarter, the CSVs are the only copy. Every two weeks gives you some overlap in case a run fails.
+
+## Tag your patch groups
+
+```powershell
+./scripts/Set-PatchGroupTag.ps1 -Path ./patch-groups.example.csv -WhatIf
+```
+
+The default tag is `PatchRing`. Point a [dynamic scope](https://learn.microsoft.com/azure/update-manager/dynamic-scope-overview) at the tag, then group membership takes care of itself. Tagging needs the Tag Contributor role.
+
+## Wake up sleeping VMs
+
+1. Import `Invoke-MaintenanceEvent.ps1` as a PowerShell 7.4 runbook in an Automation account.
+2. Give the account's managed identity Reader, Virtual Machine Contributor, plus Tag Contributor on the VMs in scope.
+3. Create a webhook for the runbook. Treat the URL like a password.
+4. Subscribe the webhook to the pre maintenance event, then again for the post event. Microsoft has [a walkthrough](https://learn.microsoft.com/azure/update-manager/tutorial-webhooks-using-runbooks).
+
+Each VM the runbook starts gets a `StartedForPatching` tag. Only tagged machines are deallocated afterward, which means anything already running stays up.
+
+## Roll back a bad patch
+
+```powershell
+./scripts/Undo-Patch.ps1 -KB 5034439 -WhatIf
+./scripts/Undo-Patch.ps1 -PackageName openssl -PackageVersion 3.0.2-0ubuntu1.15 -MachineId $vmId
+```
+
+Always start with `-WhatIf`, then try a single test machine using `-MachineId`. The script asks before each machine, never reboots one, and reports `NotFound` if Windows doesn't list the KB. Some updates can't be removed at all. Exclude the bad update from your maintenance configuration too, or the next window will put the same patch right back.
+
+You need Virtual Machine Contributor for Azure VMs. Arc-enabled servers need Azure Connected Machine Resource Administrator, and Run Command for Arc is [still in preview](https://learn.microsoft.com/azure/azure-arc/servers/run-command).
+
+## Where the old scripts went
+
+| 2018 to 2020 | Now |
+|---|---|
+| Log Analytics queries | Azure Resource Graph queries |
+| Bearer token helper | `Search-AzGraph` signs in for you |
+| Run As account certificates | Managed identity |
+| AD security groups, server lists | Tags with dynamic scopes |
+| Hybrid worker readiness check | `machine-readiness.kql` |
+| Third-party app installers, WSUS guide | Not carried over |
+
+## License
+
+MIT. See [LICENSE](LICENSE.md).

@@ -1,0 +1,17 @@
+// Machines missing at least one critical or security update, worst first.
+patchassessmentresources
+| where type !has 'softwarepatches'
+| extend machineId = tostring(split(tolower(id), '/patchassessmentresults/')[0])
+| extend counts = properties.availablePatchCountByClassification
+| extend criticalCount = coalesce(toint(counts.critical), 0), securityCount = coalesce(toint(counts.security), 0)
+| where criticalCount + securityCount > 0
+| project id,
+    machineName = tostring(split(machineId, '/')[8]),
+    resourceGroup = tostring(split(machineId, '/')[4]),
+    subscriptionId,
+    osType = tostring(properties.osType),
+    criticalCount,
+    securityCount,
+    rebootPending = tostring(properties.rebootPending),
+    lastAssessed = todatetime(properties.lastModifiedDateTime)
+| order by criticalCount desc, securityCount desc, id asc
