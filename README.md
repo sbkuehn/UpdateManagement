@@ -5,7 +5,7 @@ Shannon Eldridge-Kuehn
 
 Patching servers is one job. Proving you patched them is another. This kit handles the second one for Azure Update Manager: who's missing updates, which machines can't be reached, what got installed, plus a CSV trail for the auditors.
 
-This repo began as a set of scripts I wrote between 2018 and 2020 while working at Microsoft. Those scripts targeted Azure Automation Update Management, which [retired on August 31, 2024](https://learn.microsoft.com/azure/update-manager/migration-overview). The code here now is new, written for the service that replaced the old one. The [original scripts](https://github.com/sbkuehn/UpdateManagement/tree/f5740dc41938310a84728042c24a492a38ad29e4) are still in the history if you want to see how we did patching back then.
+This repo began as a set of scripts I wrote between 2018 and 2020 while working at Microsoft. Those scripts targeted Azure Automation Update Management, which [retired on August 31, 2024](https://learn.microsoft.com/azure/update-manager/migration-overview). The code here now is new, written for the service that replaced the old one. The original scripts live in [`archive`](archive) if you want to see how we did patching back then.
 
 ## What's in the box
 
@@ -81,7 +81,7 @@ You need Virtual Machine Contributor for Azure VMs. Arc-enabled servers need Azu
 | Run As account certificates | Managed identity |
 | AD security groups, server lists | Tags with dynamic scopes |
 | Hybrid worker readiness check | `machine-readiness.kql` |
-| Third-party app installers, WSUS guide | Not carried over |
+| Third-party app installers, WSUS guide | Archive only |
 
 ## License
 
