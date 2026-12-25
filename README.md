@@ -5,7 +5,7 @@ Shannon Eldridge-Kuehn
 
 Patching servers is one job. Proving you patched them is another. This kit helps with both alongside Azure Update Manager: compliance reports, patch groups, rollbacks, plus the third-party apps that never seem to get updated.
 
-This repo began as a set of scripts I wrote between 2018 and 2020 while working at Microsoft. Those scripts targeted Azure Automation Update Management, which [retired on August 31, 2024](https://learn.microsoft.com/azure/update-manager/migration-overview). The code here now is new, written for the service that replaced the old one. The original scripts live in [`archive`](archive) if you want to see how we did patching back then.
+This repo began as a set of scripts I wrote between 2018 and 2020 while working at Microsoft. Those scripts targeted Azure Automation Update Management, which [retired on August 31, 2024](https://learn.microsoft.com/azure/automation/update-management/enable-from-runbook). The code here now is new, written for the service that replaced the old one. The original scripts live in [`archive`](archive) if you want to see how we did patching back then.
 
 ## Start here
 
