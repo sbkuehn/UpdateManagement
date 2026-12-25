@@ -4,15 +4,20 @@
 .DESCRIPTION
   Azure Resource Graph keeps patch install history for 30 days. Schedule this script
   at least every two weeks to build a record that outlasts the retention window.
+
+  Also works as a runbook on a Hybrid Runbook Worker. Put the queries folder on a share, then
+  pass its path as QueryFolder. The worker's managed identity needs Reader.
 .EXAMPLE
   ./Export-PatchCompliance.ps1 -OutputFolder ./reports
 .EXAMPLE
   ./Export-PatchCompliance.ps1 -OutputFolder ./reports -SubscriptionId $subA, $subB -Query installed-updates
+.EXAMPLE
+  ./Export-PatchCompliance.ps1 -OutputFolder ./reports -PatchGroup Pilot -Query missing-updates
 .NOTES
   Author: Shannon Eldridge-Kuehn
   Date:   December 2026
 #>
-#Requires -Version 7.2
+#Requires -Version 5.1
 #Requires -Modules Az.Accounts, Az.ResourceGraph
 [CmdletBinding()]
 param(
@@ -21,11 +26,17 @@ param(
     [string[]] $SubscriptionId,
     # Query file names without the extension. Defaults to all of them.
     [string[]] $Query,
+    # Only machines whose PatchRing tag has this value.
+    [ValidatePattern('^[A-Za-z0-9 ._-]*$')] [string] $PatchGroup,
     [string] $QueryFolder = (Join-Path $PSScriptRoot '../queries')
 )
 $ErrorActionPreference = 'Stop'
 
-if (-not (Get-AzContext)) { throw 'Not signed in. Run Connect-AzAccount first.' }
+if (-not (Get-AzContext)) {
+    # No one is signed in, which is normal for a runbook. Use the managed identity.
+    try { $null = Connect-AzAccount -Identity }
+    catch { throw 'Not signed in. Run Connect-AzAccount first, or use a machine with a managed identity.' }
+}
 
 $files = @(Get-ChildItem -Path $QueryFolder -Filter '*.kql' | Sort-Object Name)
 if ($Query) {
@@ -41,6 +52,7 @@ $stamp = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHHmmZ')
 
 foreach ($file in $files) {
     $text = Get-Content -Path $file.FullName -Raw
+    if ($PatchGroup) { $text += "`n| where patchGroup =~ '$PatchGroup'" }
     $rows = [System.Collections.Generic.List[object]]::new()
     $skipToken = $null
     do {
@@ -51,7 +63,7 @@ foreach ($file in $files) {
         $skipToken = $result.SkipToken
     } while ($skipToken)
 
-    $path = Join-Path $OutputFolder "$($file.BaseName)_$stamp.csv"
+    $path = Join-Path $OutputFolder "$($file.BaseName)$(if ($PatchGroup) { "_$PatchGroup" })_$stamp.csv"
     if ($rows.Count) {
         $rows | Export-Csv -Path $path -NoTypeInformation
     }

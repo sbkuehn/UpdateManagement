@@ -10,10 +10,18 @@ patchassessmentresources
 | extend machineId = tostring(split(tolower(id), '/patchassessmentresults/')[0])
 | extend classifications = tostring(properties.classifications)
 | where classifications has 'Critical' or classifications has 'Security'
+| join kind=leftouter (
+    resources
+    | where type in~ ('microsoft.compute/virtualmachines', 'microsoft.hybridcompute/machines')
+    | project machineId = tolower(id), patchGroup = tostring(tags['PatchRing']),
+        osType = iff(type =~ 'microsoft.hybridcompute/machines', tostring(properties.osType), tostring(properties.storageProfile.osDisk.osType))
+) on machineId
 | project id,
     machineName = tostring(split(machineId, '/')[8]),
     resourceGroup = tostring(split(machineId, '/')[4]),
     subscriptionId,
+    patchGroup,
+    osType,
     patchName = tostring(properties.patchName),
     kbId = tostring(properties.kbId),
     version = tostring(properties.version),

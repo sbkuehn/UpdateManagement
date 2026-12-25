@@ -21,7 +21,13 @@ resources
         provisioningState = tostring(properties.provisioningState)
 )
 | extend packageParts = split(packageId, '/')
-| project id, machineName, resourceGroup, subscriptionId, machineType,
+| extend machineId = tostring(split(tolower(id), '/applications/')[0])
+| join kind=leftouter (
+    resources
+    | where type in~ ('microsoft.compute/virtualmachines', 'microsoft.hybridcompute/machines')
+    | project machineId = tolower(id), patchGroup = tostring(tags['PatchRing'])
+) on machineId
+| project id, machineName, resourceGroup, subscriptionId, patchGroup, machineType,
     appName = tostring(packageParts[10]),
     appVersion = tostring(packageParts[12]),
     provisioningState

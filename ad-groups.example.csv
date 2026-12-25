@@ -1,0 +1,4 @@
+adGroup,patchGroup,patchSchedule
+Patch-Pilot,Pilot,01
+Patch-Production-A,ProductionA,02
+Patch-Production-B,ProductionB,03

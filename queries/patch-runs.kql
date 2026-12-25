@@ -9,10 +9,17 @@ patchinstallationresources
 | extend startedAt = todatetime(properties.startDateTime)
 | where startedAt > ago(30d)
 | extend idParts = split(tolower(id), '/')
+| extend machineId = tostring(split(tolower(id), '/patchinstallationresults/')[0])
+| join kind=leftouter (
+    resources
+    | where type in~ ('microsoft.compute/virtualmachines', 'microsoft.hybridcompute/machines')
+    | project machineId = tolower(id), patchGroup = tostring(tags['PatchRing'])
+) on machineId
 | project id,
     machineName = tostring(idParts[8]),
     resourceGroup = tostring(idParts[4]),
     subscriptionId,
+    patchGroup,
     osType = tostring(properties.osType),
     status = tostring(properties.status),
     startedAt,

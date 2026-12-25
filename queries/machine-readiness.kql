@@ -21,6 +21,8 @@ resources
     isnull(lastAssessed), 'Not assessed',
     'Ready')
 | project id, machineName = name, resourceGroup, subscriptionId, location,
+    patchGroup = tostring(tags['PatchRing']),
     machineType = iff(isArc, 'Arc-enabled server', 'Azure VM'),
-    readiness, machineStatus, lastAssessed
+    readiness, machineStatus, lastAssessed,
+    arcStatusSince = todatetime(properties.lastStatusChange)
 | order by id asc
