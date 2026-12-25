@@ -16,10 +16,13 @@ This repo began as a set of scripts I wrote between 2018 and 2020 while working 
 | `queries/machine-readiness.kql` | Ready, not running, disconnected, or never assessed |
 | `queries/installed-updates.kql` | Every update installed or failed in the last 30 days |
 | `queries/patch-runs.kql` | Each patch run with counts, reboot status, errors |
+| `queries/deployed-apps.kql` | Third-party apps with their versions on each machine |
 | `scripts/Export-PatchCompliance.ps1` | Runs the queries, then saves dated CSVs |
 | `scripts/Set-PatchGroupTag.ps1` | Tags machines with a patch group from a CSV |
 | `scripts/Invoke-MaintenanceEvent.ps1` | Starts stopped VMs before a window, stops the same ones after |
 | `scripts/Undo-Patch.ps1` | Rolls back one KB or one Linux package |
+| `scripts/Publish-App.ps1` | Publishes third-party installers to Azure Compute Gallery |
+| `scripts/Deploy-App.ps1` | Installs or updates a published app across a patch group |
 
 `remove-kb.ps1` and `downgrade-package.sh` are the pieces `Undo-Patch.ps1` sends to each machine. You won't run either one directly.
 
@@ -28,7 +31,7 @@ Need the maintenance schedules themselves? Those live in [azure-update-manager-c
 ## Before you start
 
 - PowerShell 7.2 or later
-- `Install-Module Az.Accounts, Az.ResourceGraph, Az.Resources, Az.Compute, Az.ConnectedMachine`
+- `Install-Module Az.Accounts, Az.ResourceGraph, Az.Resources, Az.Compute, Az.ConnectedMachine, Az.Storage`
 - `Connect-AzAccount`
 - Reader on the subscriptions you want to report on
 
@@ -72,6 +75,32 @@ Always start with `-WhatIf`, then try a single test machine using `-MachineId`. 
 
 You need Virtual Machine Contributor for Azure VMs. Arc-enabled servers need Azure Connected Machine Resource Administrator, and Run Command for Arc is [still in preview](https://learn.microsoft.com/azure/azure-arc/servers/run-command).
 
+## Patch third-party apps
+
+7-Zip, Java, Wireshark: the operating system gets patched while these quietly fall behind. The kit uses [VM Applications](https://learn.microsoft.com/azure/virtual-machines/vm-applications), where you publish a versioned installer once, then deploy to as many machines as you need.
+
+**Already running WSUS?** Azure Update Manager can install third-party updates [published into WSUS](https://learn.microsoft.com/azure/update-manager/support-matrix), right alongside your Windows patches. Stick with that setup if you have one. Microsoft has [deprecated WSUS](https://techcommunity.microsoft.com/blog/windows-itpro-blog/windows-server-update-services-wsus-deprecation/4250436), though, which is why I wouldn't stand up a new server just for this job.
+
+1. Create an [Azure Compute Gallery](https://learn.microsoft.com/azure/virtual-machines/create-gallery), a storage account, plus a private blob container.
+2. Copy `apps.example.csv` to `apps.csv`. Fill in the version, file name, and SHA-256 hash from each vendor. Commands for `.msi`, `.deb`, or `.rpm` files are written for you.
+3. Publish, then deploy to your pilot group first:
+
+```powershell
+./scripts/Publish-App.ps1 -Path ./apps.csv -InstallerFolder ~/installers -ResourceGroupName rg-apps `
+    -GalleryName appGallery -Location eastus2 -StorageAccountName stapps -ContainerName installers
+
+./scripts/Deploy-App.ps1 -GalleryResourceGroupName rg-apps -GalleryName appGallery `
+    -Name 7Zip -Version 24.9.0 -TagValue Pilot -WhatIf
+```
+
+A few things worth knowing:
+
+- **The app lands on every machine you target**, even one that never had a copy. Use `-MachineId` or a tag of its own through `-TagName` when only some servers need the app.
+- Machines that are off, disconnected, on the wrong operating system, or outside the published regions are skipped with a reason.
+- Check each vendor's license before you host an installer. Oracle's Java terms changed in 2019, for example, so the sample CSV assumes an OpenJDK build.
+- You need Contributor on the gallery, Storage Blob Data Contributor on the storage account, plus Virtual Machine Contributor on the VMs.
+- Arc-enabled servers are [in preview](https://learn.microsoft.com/azure/azure-arc/servers/overview-vm-app-on-arc). They need agent 1.69 or later plus the Azure Connected Machine Resource Administrator role.
+
 ## Where the old scripts went
 
 | 2018 to 2020 | Now |
@@ -81,7 +110,7 @@ You need Virtual Machine Contributor for Azure VMs. Arc-enabled servers need Azu
 | Run As account certificates | Managed identity |
 | AD security groups, server lists | Tags with dynamic scopes |
 | Hybrid worker readiness check | `machine-readiness.kql` |
-| Third-party app installers | Archive only |
+| Third-party app installers | VM Applications with `Publish-App.ps1` plus `Deploy-App.ps1` |
 | WSUS 3.0 SP2 guide | [Microsoft's WSUS docs](https://learn.microsoft.com/windows-server/administration/windows-server-update-services/deploy/deploy-windows-server-update-services) |
 
 ## License

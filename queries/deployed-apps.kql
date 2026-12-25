@@ -1,0 +1,24 @@
+// Third-party apps deployed as VM Applications, one row per machine per app.
+// Covers Azure VMs plus Arc-enabled servers.
+// For Azure VMs, provisioningState describes the whole VM, not a single app.
+resources
+| where type =~ 'microsoft.compute/virtualmachines'
+| mv-expand app = properties.applicationProfile.galleryApplications
+| extend packageId = tostring(app.packageReferenceId)
+| where isnotempty(packageId)
+| project id, machineName = name, resourceGroup, subscriptionId,
+    machineType = 'Azure VM', packageId,
+    provisioningState = tostring(properties.provisioningState)
+| union (
+    resources
+    | where type =~ 'microsoft.hybridcompute/machines/applications'
+    | project id, machineName = tostring(split(id, '/')[8]), resourceGroup, subscriptionId,
+        machineType = 'Arc-enabled server', packageId = tostring(properties.packageReferenceId),
+        provisioningState = tostring(properties.provisioningState)
+)
+| extend packageParts = split(packageId, '/')
+| project id, machineName, resourceGroup, subscriptionId, machineType,
+    appName = tostring(packageParts[10]),
+    appVersion = tostring(packageParts[12]),
+    provisioningState
+| order by id asc

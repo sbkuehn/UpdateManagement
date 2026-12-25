@@ -1,0 +1,6 @@
+name,version,packageFile,sha256,installCommand,removeCommand
+7Zip,0.0.0,7zip-x64.msi,REPLACE_WITH_SHA256,,
+JavaRuntime,0.0.0,openjdk-jre-x64.msi,REPLACE_WITH_SHA256,,
+VNCServer,0.0.0,vnc-server-x64.msi,REPLACE_WITH_SHA256,,
+WinZip,0.0.0,winzip-x64.msi,REPLACE_WITH_SHA256,,
+Wireshark,0.0.0,wireshark-x64.msi,REPLACE_WITH_SHA256,,
