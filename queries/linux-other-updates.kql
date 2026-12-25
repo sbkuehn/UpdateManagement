@@ -1,0 +1,22 @@
+// Linux updates that a Critical plus Security schedule skips, one row per machine per package.
+// Packages from vendor repos (Docker, Chrome, PostgreSQL) usually show up here.
+// Use the names to build the package list for New-LinuxAppSchedule.ps1.
+// Data: last assessment, kept for 7 days in Azure Resource Graph.
+//
+// Author: Shannon Eldridge-Kuehn
+// Date:   December 2026
+
+patchassessmentresources
+| where type has 'softwarepatches'
+| extend machineId = tostring(split(tolower(id), '/patchassessmentresults/')[0])
+| extend classifications = tostring(properties.classifications)
+| where classifications has 'Other' or classifications has 'Unclassified'
+| project id,
+    machineName = tostring(split(machineId, '/')[8]),
+    resourceGroup = tostring(split(machineId, '/')[4]),
+    subscriptionId,
+    packageName = tostring(properties.patchName),
+    availableVersion = tostring(properties.version),
+    classifications,
+    lastAssessed = todatetime(properties.lastModifiedDateTime)
+| order by id asc

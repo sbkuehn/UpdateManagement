@@ -17,11 +17,13 @@ This repo began as a set of scripts I wrote between 2018 and 2020 while working 
 | `queries/installed-updates.kql` | Every update installed or failed in the last 30 days |
 | `queries/patch-runs.kql` | Each patch run with counts, reboot status, errors |
 | `queries/deployed-apps.kql` | Third-party apps with their versions on each machine |
+| `queries/linux-other-updates.kql` | Linux updates your security schedule skips |
 | `scripts/Export-PatchCompliance.ps1` | Runs the queries, then saves dated CSVs |
 | `scripts/Set-PatchGroupTag.ps1` | Tags machines with a patch group from a CSV |
 | `scripts/Invoke-MaintenanceEvent.ps1` | Starts stopped VMs before a window, stops the same ones after |
 | `scripts/Undo-Patch.ps1` | Rolls back one KB or one Linux package |
 | `scripts/Update-ThirdPartyApp.ps1` | Runbook that updates third-party apps on a schedule through a hybrid worker |
+| `scripts/New-LinuxAppSchedule.ps1` | Schedules updates for only the Linux packages you name |
 | `scripts/Publish-App.ps1` | Publishes third-party installers to Azure Compute Gallery |
 | `scripts/Deploy-App.ps1` | Installs or updates a published app across a patch group |
 
@@ -123,6 +125,33 @@ The job fails if any server is unreachable or an install goes wrong, making aler
 - Check each vendor's license before you host an installer. Oracle's Java terms changed in 2019, for example, so the sample row assumes an OpenJDK build.
 
 **Already running WSUS?** Azure Update Manager can install third-party updates [published into WSUS](https://learn.microsoft.com/azure/update-manager/support-matrix), right alongside your Windows patches. Microsoft has [deprecated WSUS](https://techcommunity.microsoft.com/blog/windows-itpro-blog/windows-server-update-services-wsus-deprecation/4250436), though, which is why I wouldn't stand up a new server just for this job.
+
+## Patch third-party apps on Linux
+
+No runbook needed here. How the app was installed decides who does the work:
+
+| Installed from | Updated by |
+|---|---|
+| A vendor's apt, yum, dnf, or zypper repo | Azure Update Manager, using `New-LinuxAppSchedule.ps1` |
+| A one-off `.deb` or `.rpm` file | `Deploy-App.ps1`, covered in the next section |
+
+Update Manager installs whatever the server's own repos offer. The catch: vendor packages usually aren't marked as security updates, which means a schedule limited to Critical or Security passes right over them. Run `linux-other-updates.kql` to see what you're missing.
+
+Then give those packages a schedule of their own. This one updates Docker every third month and leaves your security patching alone:
+
+```powershell
+./scripts/New-LinuxAppSchedule.ps1 -ResourceGroupName rg-patching -Location eastus2 -TagValue Pilot `
+    -PackageName 'docker-ce*', 'containerd.io' -StartDateTime '2027-01-16 21:00' -WhatIf
+```
+
+Change the cadence through `-RecurEvery`, such as `'2Months First Sunday'` or `'6Weeks Saturday'`.
+
+- **Don't add the Other classification.** Named packages install [on top of the classifications you pick](https://learn.microsoft.com/azure/update-manager/manage-vms-programmatically), not as a filter. Choosing Other would update every non-security package on the server.
+- Keep the window clear of your other patch schedules. The default is three hours, with a limit of 3 hours 55 minutes.
+- Reboots are off by default. Package updates can still restart their own service, Docker included, so pick a quiet hour.
+- Azure VMs need patch orchestration set to [Customer Managed Schedules](https://learn.microsoft.com/azure/update-manager/scheduled-patching). Arc-enabled servers don't.
+- The schedule covers one subscription. Run the script again with `-SubscriptionId` for each of the others.
+- You need Contributor on the resource group, plus rights to create maintenance assignments on the subscription.
 
 ## Or use VM Applications
 
