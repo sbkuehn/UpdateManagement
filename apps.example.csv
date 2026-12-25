@@ -1,6 +1,6 @@
-name,version,packageFile,sha256,installCommand,removeCommand
-7Zip,0.0.0,7zip-x64.msi,REPLACE_WITH_SHA256,,
-JavaRuntime,0.0.0,openjdk-jre-x64.msi,REPLACE_WITH_SHA256,,
-VNCServer,0.0.0,vnc-server-x64.msi,REPLACE_WITH_SHA256,,
-WinZip,0.0.0,winzip-x64.msi,REPLACE_WITH_SHA256,,
-Wireshark,0.0.0,wireshark-x64.msi,REPLACE_WITH_SHA256,,
+name,displayName,version,packageFile,sha256,installCommand,removeCommand
+7Zip,7-Zip*,0.0.0,7zip-x64.msi,REPLACE_WITH_SHA256,,
+JavaRuntime,Eclipse Temurin JRE*,0.0.0,openjdk-jre-x64.msi,REPLACE_WITH_SHA256,,
+VNCServer,VNC Server*,0.0.0,vnc-server-x64.msi,REPLACE_WITH_SHA256,,
+WinZip,WinZip*,0.0.0,winzip-x64.msi,REPLACE_WITH_SHA256,,
+Wireshark,Wireshark*,0.0.0,wireshark-x64.exe,REPLACE_WITH_SHA256,start /wait wireshark-x64.exe /S,"""C:\Program Files\Wireshark\uninstall-wireshark.exe"" /S"

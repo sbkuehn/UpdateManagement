@@ -1,6 +1,6 @@
 # Archive
 
-My original Update Management scripts, 2018 to 2020. They're here for reference only. Azure Automation Update Management [retired on August 31, 2024](https://learn.microsoft.com/azure/update-manager/migration-overview), which means most of this code no longer has a service to call. For the current version, start with the [main README](../README.md).
+My original Update Management scripts, 2018 to 2020. They're here for reference only. Azure Automation Update Management [retired on August 31, 2024](https://learn.microsoft.com/azure/automation/whats-new), which means most of this code no longer has a service to call. For the current version, start with the [main README](../README.md).
 
 The scripts themselves are unchanged. The original README follows.
 
