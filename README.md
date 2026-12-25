@@ -3,9 +3,24 @@
 Shannon Eldridge-Kuehn
 <br>December 2026
 
-Patching servers is one job. Proving you patched them is another. This kit handles the second one for Azure Update Manager: who's missing updates, which machines can't be reached, what got installed, plus a CSV trail for the auditors.
+Patching servers is one job. Proving you patched them is another. This kit helps with both alongside Azure Update Manager: compliance reports, patch groups, rollbacks, plus the third-party apps that never seem to get updated.
 
 This repo began as a set of scripts I wrote between 2018 and 2020 while working at Microsoft. Those scripts targeted Azure Automation Update Management, which [retired on August 31, 2024](https://learn.microsoft.com/azure/update-manager/migration-overview). The code here now is new, written for the service that replaced the old one. The original scripts live in [`archive`](archive) if you want to see how we did patching back then.
+
+## Start here
+
+| I want to... | Go to |
+|---|---|
+| See which machines are missing patches | [Run a report](#run-a-report) |
+| Keep patch history for auditors | [Run a report](#run-a-report) |
+| Sort servers into pilot or production groups | [Tag your patch groups](#tag-your-patch-groups) |
+| Patch VMs that are usually turned off | [Wake up sleeping VMs](#wake-up-sleeping-vms) |
+| Undo an update that broke something | [Roll back a bad patch](#roll-back-a-bad-patch) |
+| Update apps like 7-Zip or Java on Windows | [Windows apps on a schedule](#patch-third-party-apps-on-a-schedule) |
+| Update apps like Docker or Chrome on Linux | [Linux apps](#patch-third-party-apps-on-linux) |
+| Update apps without a file share, or from a `.deb` or `.rpm` file | [VM Applications](#or-use-vm-applications) |
+
+New to the kit? Set up below, then run a report. Reports only read data, which makes them a safe first step. Tag your patch groups next, since most of the other scripts use those tags to find machines.
 
 ## What's in the box
 
@@ -33,10 +48,20 @@ Need the maintenance schedules themselves? Those live in [azure-update-manager-c
 
 ## Before you start
 
-- PowerShell 7.2 or later
-- `Install-Module Az.Accounts, Az.ResourceGraph, Az.Resources, Az.Compute, Az.ConnectedMachine, Az.Storage`
-- `Connect-AzAccount`
-- Reader on the subscriptions you want to report on
+You need PowerShell 7.2 or later, plus Reader on the subscriptions you want to report on. Sections that need more access say so.
+
+```powershell
+git clone https://github.com/sbkuehn/UpdateManagement.git
+cd UpdateManagement
+Install-Module Az.Accounts, Az.ResourceGraph, Az.Resources, Az.Compute, Az.ConnectedMachine, Az.Storage, Az.Automation
+Connect-AzAccount
+```
+
+Three habits will save you some grief:
+
+- **Preview first.** Scripts that change something support `-WhatIf`, which shows the plan without doing the work. The two runbooks are the exceptions. `Update-ThirdPartyApp.ps1` has a report-only mode instead, while `Invoke-MaintenanceEvent.ps1` has no preview.
+- **Start with a pilot.** Try one test machine, then your pilot group, before you touch production.
+- **Ask for help.** `Get-Help ./scripts/Deploy-App.ps1 -Full` lists every option for a script, with examples.
 
 Servers in AWS, Google Cloud, or your own datacenter show up in the same reports once they're [connected through Azure Arc](https://learn.microsoft.com/azure/azure-arc/servers/overview).
 
@@ -46,21 +71,29 @@ Servers in AWS, Google Cloud, or your own datacenter show up in the same reports
 ./scripts/Export-PatchCompliance.ps1 -OutputFolder ./reports
 ```
 
+You get one dated CSV per query. Open `noncompliant-machines` first: the servers furthest behind are at the top. Then check `machine-readiness`, because a machine that was never assessed won't show up as missing anything.
+
+For a single report, add `-Query missing-updates`. To limit the scope, add `-SubscriptionId`.
+
 You can also paste any `.kql` file straight into Azure Resource Graph Explorer in the portal.
 
 **Put the export on a schedule.** Azure Resource Graph keeps [assessments for 7 days, installs for 30](https://learn.microsoft.com/azure/update-manager/query-logs). If your auditors ask about last quarter, the CSVs are the only copy. Every two weeks gives you some overlap in case a run fails.
 
 ## Tag your patch groups
 
+Copy `patch-groups.example.csv` to `patch-groups.csv`, then list your own machines. Use the name Azure shows for each one.
+
 ```powershell
-./scripts/Set-PatchGroupTag.ps1 -Path ./patch-groups.example.csv -WhatIf
+./scripts/Set-PatchGroupTag.ps1 -Path ./patch-groups.csv -WhatIf
 ```
+
+Happy with the preview? Run the command again without `-WhatIf`.
 
 The default tag is `PatchRing`. Point a [dynamic scope](https://learn.microsoft.com/azure/update-manager/dynamic-scope-overview) at the tag, then group membership takes care of itself. Tagging needs the Tag Contributor role.
 
 ## Wake up sleeping VMs
 
-1. Import `Invoke-MaintenanceEvent.ps1` as a PowerShell 7.4 runbook in an Automation account.
+1. Import `Invoke-MaintenanceEvent.ps1` as a PowerShell 7.4 runbook in an Automation account. Check that `Az.ResourceGraph` is available in its runtime environment.
 2. Give the account's managed identity Reader, Virtual Machine Contributor, plus Tag Contributor on the VMs in scope.
 3. Create a webhook for the runbook. Treat the URL like a password.
 4. Subscribe the webhook to the pre maintenance event, then again for the post event. Microsoft has [a walkthrough](https://learn.microsoft.com/azure/update-manager/tutorial-webhooks-using-runbooks).
@@ -70,7 +103,11 @@ Each VM the runbook starts gets a `StartedForPatching` tag. Only tagged machines
 ## Roll back a bad patch
 
 ```powershell
+# Preview every machine that installed this KB in the last 30 days
 ./scripts/Undo-Patch.ps1 -KB 5034439 -WhatIf
+
+# Roll back one Linux package on one VM
+$vmId = (Get-AzVM -ResourceGroupName rg-test -Name vm-test).Id
 ./scripts/Undo-Patch.ps1 -PackageName openssl -PackageVersion 3.0.2-0ubuntu1.15 -MachineId $vmId
 ```
 
@@ -79,6 +116,8 @@ Always start with `-WhatIf`, then try a single test machine using `-MachineId`. 
 You need Virtual Machine Contributor for Azure VMs. Arc-enabled servers need Azure Connected Machine Resource Administrator, and Run Command for Arc is [still in preview](https://learn.microsoft.com/azure/azure-arc/servers/run-command).
 
 ## Patch third-party apps on a schedule
+
+*Windows servers*
 
 7-Zip, Java, Wireshark: the operating system gets patched while these quietly fall behind. An Azure Automation runbook on a [Hybrid Runbook Worker](https://learn.microsoft.com/azure/automation/automation-hybrid-runbook-worker) fixes the problem on whatever cadence you like. You keep one CSV on a file share. The runbook finds servers with an older version, then updates only those.
 
@@ -90,15 +129,36 @@ You need Virtual Machine Contributor for Azure VMs. Arc-enabled servers need Azu
 4. Copy `apps.example.csv` to the share as `apps.csv`, next to your installers. Limit who can write to that folder, because anything in there runs as an admin.
 5. To find servers by tag, install `Az.Accounts` plus `Az.ResourceGraph` for all users on the worker. Give the managed identity Reader. If your Automation account has its own identity turned on, that's the one the job uses. Skip this step if you pass `ComputerName` instead.
 
-**Schedule the runbook**
-
-This example runs on the third Saturday of every third month. Change `MonthInterval` to 2 for every other month, or swap in `WeekInterval 6` with `DaysOfWeek` for every six weeks.
+**Import the runbook, then do a dry run**
 
 ```powershell
 $account = @{ ResourceGroupName = 'rg-automation'; AutomationAccountName = 'aa-patching' }
 
 Import-AzAutomationRunbook @account -Path ./scripts/Update-ThirdPartyApp.ps1 -Type PowerShell -Published
 
+# Report only: lists what would change, installs nothing
+Start-AzAutomationRunbook @account -Name 'Update-ThirdPartyApp' -RunOn 'hybrid-workers' `
+    -Parameters @{ CatalogPath = '\\server\share\apps\apps.csv'; TagValue = 'Pilot' }
+```
+
+Open the job in the Automation account to see the results:
+
+| Status | What it means |
+|---|---|
+| `NeedsUpdate` | An older version is installed. Only appears in report-only mode |
+| `Updated` | The new version is on. The detail says if a restart is needed |
+| `Current` | Nothing to do |
+| `Unknown` | Windows shows a version number the script can't read |
+| `Failed` | The detail says why |
+| `Unreachable` | The server is off, or remoting is blocked |
+
+A server without any of your apps isn't listed.
+
+**Schedule the runbook**
+
+This example runs on the third Saturday of every third month. Change `MonthInterval` to 2 for every other month, or swap in `WeekInterval 6` with `DaysOfWeek` for every six weeks.
+
+```powershell
 New-AzAutomationSchedule @account -Name 'Third-party apps, quarterly' -StartTime '2027-01-16T22:00:00' `
     -MonthInterval 3 -DayOfWeek Saturday -DayOfWeekOccurrence Third -TimeZone 'America/Chicago'
 
@@ -111,7 +171,7 @@ Register-AzAutomationScheduledRunbook @account -RunbookName 'Update-ThirdPartyAp
 
 1. Download the new installers from each vendor, then drop them on the share.
 2. Update the version, file name, and SHA-256 hash in `apps.csv`.
-3. Start the runbook by hand on the worker group. `ReportOnly` is on by default, which means you get a list of what would change with nothing installed.
+3. Repeat the dry run to see what would change.
 4. Let the schedule handle the rest. If nobody touched the CSV, servers that are already current stay as they are.
 
 The job fails if any server is unreachable or an install goes wrong, making alerts simple to set up. Pass `ReportFolder` to save a dated CSV of each run.
@@ -121,6 +181,7 @@ The job fails if any server is unreachable or an install goes wrong, making aler
 - `displayName` is the name Windows shows under installed apps, with a `*` where the version goes.
 - `version` is the number Windows shows, trimmed to three parts. 7-Zip's `24.09.00.0` becomes `24.9.0`.
 - Stick with the installer type already in use. Running an `.msi` over an `.exe` install can leave you with two copies.
+- `sha256` comes from the vendor's download page. Run `Get-FileHash ./installer.msi` to confirm your copy matches.
 - `.msi` files need no commands. For an `.exe`, put the silent install in `installCommand`.
 - Check each vendor's license before you host an installer. Oracle's Java terms changed in 2019, for example, so the sample row assumes an OpenJDK build.
 
@@ -137,7 +198,7 @@ No runbook needed here. How the app was installed decides who does the work:
 
 Update Manager installs whatever the server's own repos offer. The catch: vendor packages usually aren't marked as security updates, which means a schedule limited to Critical or Security passes right over them. Run `linux-other-updates.kql` to see what you're missing.
 
-Then give those packages a schedule of their own. This one updates Docker every third month and leaves your security patching alone:
+Then give those packages a schedule of their own. Use the exact names from that query. This one updates Docker every third month and leaves your security patching alone:
 
 ```powershell
 ./scripts/New-LinuxAppSchedule.ps1 -ResourceGroupName rg-patching -Location eastus2 -TagValue Pilot `
