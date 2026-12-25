@@ -1,0 +1,20 @@
+// Missing updates, one row per machine per update.
+// Run before a maintenance window. Covers Windows, Linux, Azure VMs, plus Arc-enabled servers.
+// Data: last assessment, kept for 7 days in Azure Resource Graph.
+patchassessmentresources
+| where type has 'softwarepatches'
+| extend machineId = tostring(split(tolower(id), '/patchassessmentresults/')[0])
+| extend classifications = tostring(properties.classifications)
+| where classifications has 'Critical' or classifications has 'Security'
+| project id,
+    machineName = tostring(split(machineId, '/')[8]),
+    resourceGroup = tostring(split(machineId, '/')[4]),
+    subscriptionId,
+    patchName = tostring(properties.patchName),
+    kbId = tostring(properties.kbId),
+    version = tostring(properties.version),
+    classifications,
+    rebootBehavior = tostring(properties.rebootBehavior),
+    publishedDateTime = todatetime(properties.publishedDateTime),
+    lastAssessed = todatetime(properties.lastModifiedDateTime)
+| order by id asc

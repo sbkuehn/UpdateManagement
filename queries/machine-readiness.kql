@@ -1,0 +1,22 @@
+// Which machines can be patched, which can't, plus why.
+// Starts from every machine you own, so servers that never reported still show up.
+resources
+| where type in~ ('microsoft.compute/virtualmachines', 'microsoft.hybridcompute/machines')
+| extend machineId = tolower(id), isArc = type =~ 'microsoft.hybridcompute/machines'
+| extend machineStatus = iff(isArc, tostring(properties.status), tostring(properties.extended.instanceView.powerState.displayStatus))
+| join kind=leftouter (
+    patchassessmentresources
+    | where type !has 'softwarepatches'
+    | project machineId = tostring(split(tolower(id), '/patchassessmentresults/')[0]),
+        lastAssessed = todatetime(properties.lastModifiedDateTime)
+    | summarize lastAssessed = max(lastAssessed) by machineId
+) on machineId
+| extend readiness = case(
+    isArc and machineStatus !~ 'Connected', 'Disconnected',
+    not(isArc) and machineStatus !~ 'VM running', 'Not running',
+    isnull(lastAssessed), 'Not assessed',
+    'Ready')
+| project id, machineName = name, resourceGroup, subscriptionId, location,
+    machineType = iff(isArc, 'Arc-enabled server', 'Azure VM'),
+    readiness, machineStatus, lastAssessed
+| order by id asc
