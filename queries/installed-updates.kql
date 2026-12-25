@@ -1,5 +1,9 @@
 // Every update installed or failed in the last 30 days, one row per machine per update.
 // This is the evidence an auditor asks for. Resource Graph drops the rows after 30 days.
+//
+// Author: Shannon Eldridge-Kuehn
+// Date:   December 2026
+
 patchinstallationresources
 | where type has 'softwarepatches'
 | extend installationState = tostring(properties.installationState)

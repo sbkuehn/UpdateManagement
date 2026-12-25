@@ -1,6 +1,10 @@
 // Missing updates, one row per machine per update.
 // Run before a maintenance window. Covers Windows, Linux, Azure VMs, plus Arc-enabled servers.
 // Data: last assessment, kept for 7 days in Azure Resource Graph.
+//
+// Author: Shannon Eldridge-Kuehn
+// Date:   December 2026
+
 patchassessmentresources
 | where type has 'softwarepatches'
 | extend machineId = tostring(split(tolower(id), '/patchassessmentresults/')[0])

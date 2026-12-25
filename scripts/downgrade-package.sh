@@ -1,5 +1,9 @@
 #!/bin/sh
 # Sent to the machine by Undo-Patch.ps1, which fills in the values. Not meant to run alone.
+#
+# Author: Shannon Eldridge-Kuehn
+# Date:   December 2026
+
 package='__PACKAGE__'
 version='__VERSION__'
 

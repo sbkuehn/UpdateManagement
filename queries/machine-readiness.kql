@@ -1,5 +1,9 @@
 // Which machines can be patched, which can't, plus why.
 // Starts from every machine you own, so servers that never reported still show up.
+//
+// Author: Shannon Eldridge-Kuehn
+// Date:   December 2026
+
 resources
 | where type in~ ('microsoft.compute/virtualmachines', 'microsoft.hybridcompute/machines')
 | extend machineId = tolower(id), isArc = type =~ 'microsoft.hybridcompute/machines'

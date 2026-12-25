@@ -1,5 +1,9 @@
 # Sent to the machine by Undo-Patch.ps1, which fills in the KB number. Not meant to run alone.
 # Uses DISM packages because wusa.exe can't remove combined cumulative updates.
+#
+# Author: Shannon Eldridge-Kuehn
+# Date:   December 2026
+
 $ErrorActionPreference = 'Stop'
 $kb = '__KB__'
 try {
