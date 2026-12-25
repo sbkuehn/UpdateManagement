@@ -11,10 +11,16 @@ patchassessmentresources
 | extend machineId = tostring(split(tolower(id), '/patchassessmentresults/')[0])
 | extend classifications = tostring(properties.classifications)
 | where classifications has 'Other' or classifications has 'Unclassified'
+| join kind=leftouter (
+    resources
+    | where type in~ ('microsoft.compute/virtualmachines', 'microsoft.hybridcompute/machines')
+    | project machineId = tolower(id), patchGroup = tostring(tags['PatchRing'])
+) on machineId
 | project id,
     machineName = tostring(split(machineId, '/')[8]),
     resourceGroup = tostring(split(machineId, '/')[4]),
     subscriptionId,
+    patchGroup,
     packageName = tostring(properties.patchName),
     availableVersion = tostring(properties.version),
     classifications,

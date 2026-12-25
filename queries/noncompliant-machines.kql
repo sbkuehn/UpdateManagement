@@ -9,11 +9,18 @@ patchassessmentresources
 | extend counts = properties.availablePatchCountByClassification
 | extend criticalCount = coalesce(toint(counts.critical), 0), securityCount = coalesce(toint(counts.security), 0)
 | where criticalCount + securityCount > 0
+| join kind=leftouter (
+    resources
+    | where type in~ ('microsoft.compute/virtualmachines', 'microsoft.hybridcompute/machines')
+    | project machineId = tolower(id), patchGroup = tostring(tags['PatchRing'])
+) on machineId
 | project id,
     machineName = tostring(split(machineId, '/')[8]),
     resourceGroup = tostring(split(machineId, '/')[4]),
     subscriptionId,
+    patchGroup,
     osType = tostring(properties.osType),
+    worstMissing = iff(criticalCount > 0, 'Critical', 'Security'),
     criticalCount,
     securityCount,
     rebootPending = tostring(properties.rebootPending),
