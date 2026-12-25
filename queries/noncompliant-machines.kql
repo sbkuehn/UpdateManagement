@@ -1,4 +1,8 @@
 // Machines missing at least one critical or security update, worst first.
+//
+// Author: Shannon Eldridge-Kuehn
+// Date:   December 2026
+
 patchassessmentresources
 | where type !has 'softwarepatches'
 | extend machineId = tostring(split(tolower(id), '/patchassessmentresults/')[0])

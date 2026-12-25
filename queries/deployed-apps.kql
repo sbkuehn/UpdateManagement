@@ -1,6 +1,10 @@
 // Third-party apps deployed as VM Applications, one row per machine per app.
 // Covers Azure VMs plus Arc-enabled servers.
 // For Azure VMs, provisioningState describes the whole VM, not a single app.
+//
+// Author: Shannon Eldridge-Kuehn
+// Date:   December 2026
+
 resources
 | where type =~ 'microsoft.compute/virtualmachines'
 | mv-expand app = properties.applicationProfile.galleryApplications

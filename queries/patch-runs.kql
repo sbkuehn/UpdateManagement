@@ -1,5 +1,9 @@
 // One row per patch run per machine for the last 30 days, with counts plus errors.
 // To see only the trouble, add: | where status !~ 'Succeeded' or rebootStatus in~ ('Required', 'Failed')
+//
+// Author: Shannon Eldridge-Kuehn
+// Date:   December 2026
+
 patchinstallationresources
 | where type !has 'softwarepatches'
 | extend startedAt = todatetime(properties.startDateTime)
