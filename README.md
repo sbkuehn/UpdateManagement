@@ -81,7 +81,8 @@ You need Virtual Machine Contributor for Azure VMs. Arc-enabled servers need Azu
 | Run As account certificates | Managed identity |
 | AD security groups, server lists | Tags with dynamic scopes |
 | Hybrid worker readiness check | `machine-readiness.kql` |
-| Third-party app installers, WSUS guide | Archive only |
+| Third-party app installers | Archive only |
+| WSUS 3.0 SP2 guide | [Microsoft's WSUS docs](https://learn.microsoft.com/windows-server/administration/windows-server-update-services/deploy/deploy-windows-server-update-services) |
 
 ## License
 
