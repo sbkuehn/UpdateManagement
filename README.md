@@ -21,6 +21,7 @@ This repo began as a set of scripts I wrote between 2018 and 2020 while working 
 | `scripts/Set-PatchGroupTag.ps1` | Tags machines with a patch group from a CSV |
 | `scripts/Invoke-MaintenanceEvent.ps1` | Starts stopped VMs before a window, stops the same ones after |
 | `scripts/Undo-Patch.ps1` | Rolls back one KB or one Linux package |
+| `scripts/Update-ThirdPartyApp.ps1` | Runbook that updates third-party apps on a schedule through a hybrid worker |
 | `scripts/Publish-App.ps1` | Publishes third-party installers to Azure Compute Gallery |
 | `scripts/Deploy-App.ps1` | Installs or updates a published app across a patch group |
 
@@ -75,11 +76,57 @@ Always start with `-WhatIf`, then try a single test machine using `-MachineId`. 
 
 You need Virtual Machine Contributor for Azure VMs. Arc-enabled servers need Azure Connected Machine Resource Administrator, and Run Command for Arc is [still in preview](https://learn.microsoft.com/azure/azure-arc/servers/run-command).
 
-## Patch third-party apps
+## Patch third-party apps on a schedule
 
-7-Zip, Java, Wireshark: the operating system gets patched while these quietly fall behind. The kit uses [VM Applications](https://learn.microsoft.com/azure/virtual-machines/vm-applications), where you publish a versioned installer once, then deploy to as many machines as you need.
+7-Zip, Java, Wireshark: the operating system gets patched while these quietly fall behind. An Azure Automation runbook on a [Hybrid Runbook Worker](https://learn.microsoft.com/azure/automation/automation-hybrid-runbook-worker) fixes the problem on whatever cadence you like. You keep one CSV on a file share. The runbook finds servers with an older version, then updates only those.
 
-**Already running WSUS?** Azure Update Manager can install third-party updates [published into WSUS](https://learn.microsoft.com/azure/update-manager/support-matrix), right alongside your Windows patches. Stick with that setup if you have one. Microsoft has [deprecated WSUS](https://techcommunity.microsoft.com/blog/windows-itpro-blog/windows-server-update-services-wsus-deprecation/4250436), though, which is why I wouldn't stand up a new server just for this job.
+**Set up once**
+
+1. Add a Windows server to a [hybrid worker group](https://learn.microsoft.com/azure/automation/extension-based-hybrid-runbook-worker-install). Use the extension-based worker, since the older agent-based one has retired. Don't use a domain controller.
+2. Create a domain account with read access to the share plus local admin on the servers you patch. Store the account as a credential in the Automation account, then set [Hybrid Worker credentials](https://learn.microsoft.com/azure/automation/automation-hrw-run-runbooks) on the worker group to use that credential. The same page lists the folder permissions the account needs on the worker.
+3. Make sure PowerShell remoting works from the worker to each server.
+4. Copy `apps.example.csv` to the share as `apps.csv`, next to your installers. Limit who can write to that folder, because anything in there runs as an admin.
+5. To find servers by tag, install `Az.Accounts` plus `Az.ResourceGraph` for all users on the worker. Give the managed identity Reader. If your Automation account has its own identity turned on, that's the one the job uses. Skip this step if you pass `ComputerName` instead.
+
+**Schedule the runbook**
+
+This example runs on the third Saturday of every third month. Change `MonthInterval` to 2 for every other month, or swap in `WeekInterval 6` with `DaysOfWeek` for every six weeks.
+
+```powershell
+$account = @{ ResourceGroupName = 'rg-automation'; AutomationAccountName = 'aa-patching' }
+
+Import-AzAutomationRunbook @account -Path ./scripts/Update-ThirdPartyApp.ps1 -Type PowerShell -Published
+
+New-AzAutomationSchedule @account -Name 'Third-party apps, quarterly' -StartTime '2027-01-16T22:00:00' `
+    -MonthInterval 3 -DayOfWeek Saturday -DayOfWeekOccurrence Third -TimeZone 'America/Chicago'
+
+Register-AzAutomationScheduledRunbook @account -RunbookName 'Update-ThirdPartyApp' `
+    -ScheduleName 'Third-party apps, quarterly' -RunOn 'hybrid-workers' `
+    -Parameters @{ CatalogPath = '\\server\share\apps\apps.csv'; TagValue = 'Pilot'; ReportOnly = $false }
+```
+
+**What the admin does each cycle**
+
+1. Download the new installers from each vendor, then drop them on the share.
+2. Update the version, file name, and SHA-256 hash in `apps.csv`.
+3. Start the runbook by hand on the worker group. `ReportOnly` is on by default, which means you get a list of what would change with nothing installed.
+4. Let the schedule handle the rest. If nobody touched the CSV, servers that are already current stay as they are.
+
+The job fails if any server is unreachable or an install goes wrong, making alerts simple to set up. Pass `ReportFolder` to save a dated CSV of each run.
+
+**Filling in the CSV**
+
+- `displayName` is the name Windows shows under installed apps, with a `*` where the version goes.
+- `version` is the number Windows shows, trimmed to three parts. 7-Zip's `24.09.00.0` becomes `24.9.0`.
+- Stick with the installer type already in use. Running an `.msi` over an `.exe` install can leave you with two copies.
+- `.msi` files need no commands. For an `.exe`, put the silent install in `installCommand`.
+- Check each vendor's license before you host an installer. Oracle's Java terms changed in 2019, for example, so the sample row assumes an OpenJDK build.
+
+**Already running WSUS?** Azure Update Manager can install third-party updates [published into WSUS](https://learn.microsoft.com/azure/update-manager/support-matrix), right alongside your Windows patches. Microsoft has [deprecated WSUS](https://techcommunity.microsoft.com/blog/windows-itpro-blog/windows-server-update-services-wsus-deprecation/4250436), though, which is why I wouldn't stand up a new server just for this job.
+
+## Or use VM Applications
+
+No shared network or file share? [VM Applications](https://learn.microsoft.com/azure/virtual-machines/vm-applications) let you publish a versioned installer to Azure once, then deploy to as many machines as you need. This route covers Linux too, plus servers a hybrid worker can't reach. The CSV is the same one.
 
 1. Create an [Azure Compute Gallery](https://learn.microsoft.com/azure/virtual-machines/create-gallery), a storage account, plus a private blob container.
 2. Copy `apps.example.csv` to `apps.csv`. Fill in the version, file name, and SHA-256 hash from each vendor. Commands for `.msi`, `.deb`, or `.rpm` files are written for you.
@@ -97,7 +144,6 @@ A few things worth knowing:
 
 - **The app lands on every machine you target**, even one that never had a copy. Use `-MachineId` or a tag of its own through `-TagName` when only some servers need the app.
 - Machines that are off, disconnected, on the wrong operating system, or outside the published regions are skipped with a reason.
-- Check each vendor's license before you host an installer. Oracle's Java terms changed in 2019, for example, so the sample CSV assumes an OpenJDK build.
 - You need Contributor on the gallery, Storage Blob Data Contributor on the storage account, plus Virtual Machine Contributor on the VMs.
 - Arc-enabled servers are [in preview](https://learn.microsoft.com/azure/azure-arc/servers/overview-vm-app-on-arc). They need agent 1.69 or later plus the Azure Connected Machine Resource Administrator role.
 
@@ -110,7 +156,7 @@ A few things worth knowing:
 | Run As account certificates | Managed identity |
 | AD security groups, server lists | Tags with dynamic scopes |
 | Hybrid worker readiness check | `machine-readiness.kql` |
-| Third-party app installers | VM Applications with `Publish-App.ps1` plus `Deploy-App.ps1` |
+| Third-party app installers | `Update-ThirdPartyApp.ps1` on a hybrid worker, or VM Applications |
 | WSUS 3.0 SP2 guide | [Microsoft's WSUS docs](https://learn.microsoft.com/windows-server/administration/windows-server-update-services/deploy/deploy-windows-server-update-services) |
 
 ## License
